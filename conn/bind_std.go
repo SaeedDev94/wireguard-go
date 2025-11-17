@@ -46,6 +46,8 @@ type StdNetBind struct {
 
 	blackhole4 bool
 	blackhole6 bool
+
+	InterfaceName string
 }
 
 func NewStdNetBind() Bind {
@@ -119,10 +121,31 @@ func (e *StdNetEndpoint) DstToString() string {
 	return e.AddrPort.String()
 }
 
-func listenNet(network string, port int) (*net.UDPConn, int, error) {
+func (s *StdNetBind) listenNet(network string, port int) (*net.UDPConn, int, error) {
 	conn, err := listenConfig().ListenPacket(context.Background(), network, ":"+strconv.Itoa(port))
 	if err != nil {
 		return nil, 0, err
+	}
+
+	if s.InterfaceName != "" {
+		rawConn, err := conn.(*net.UDPConn).SyscallConn()
+		if err != nil {
+			conn.Close()
+			return nil, 0, err
+		}
+
+		var bindErr error
+		err = rawConn.Control(func(fd uintptr) {
+			bindErr = syscall.BindToDevice(int(fd), s.InterfaceName)
+		})
+		if err != nil {
+			conn.Close()
+			return nil, 0, err
+		}
+		if bindErr != nil {
+			conn.Close()
+			return nil, 0, bindErr
+		}
 	}
 
 	// Retrieve port.
@@ -156,13 +179,13 @@ again:
 	var v4pc *ipv4.PacketConn
 	var v6pc *ipv6.PacketConn
 
-	v4conn, port, err = listenNet("udp4", port)
+	v4conn, port, err = s.listenNet("udp4", port)
 	if err != nil && !errors.Is(err, syscall.EAFNOSUPPORT) {
 		return nil, 0, err
 	}
 
 	// Listen on the same port as we're using for ipv4.
-	v6conn, port, err = listenNet("udp6", port)
+	v6conn, port, err = s.listenNet("udp6", port)
 	if uport == 0 && errors.Is(err, syscall.EADDRINUSE) && tries < 100 {
 		v4conn.Close()
 		tries++
