@@ -24,6 +24,8 @@ var (
 	_ Bind = (*StdNetBind)(nil)
 )
 
+type FdCallback func(value int)
+
 // StdNetBind implements Bind for all platforms. While Windows has its own Bind
 // (see bind_windows.go), it may fall back to StdNetBind.
 // TODO: Remove usage of ipv{4,6}.PacketConn when net.UDPConn has comparable
@@ -46,9 +48,11 @@ type StdNetBind struct {
 
 	blackhole4 bool
 	blackhole6 bool
+
+	fdCallback FdCallback
 }
 
-func NewStdNetBind() Bind {
+func NewStdNetBind(cb FdCallback) Bind {
 	return &StdNetBind{
 		udpAddrPool: sync.Pool{
 			New: func() any {
@@ -70,6 +74,8 @@ func NewStdNetBind() Bind {
 				return &msgs
 			},
 		},
+
+		fdCallback: cb,
 	}
 }
 
@@ -119,10 +125,26 @@ func (e *StdNetEndpoint) DstToString() string {
 	return e.AddrPort.String()
 }
 
-func listenNet(network string, port int) (*net.UDPConn, int, error) {
+func (s *StdNetBind) listenNet(network string, port int) (*net.UDPConn, int, error) {
 	conn, err := listenConfig().ListenPacket(context.Background(), network, ":"+strconv.Itoa(port))
 	if err != nil {
 		return nil, 0, err
+	}
+
+	if s.fdCallback != nil {
+		rawConn, err := conn.(*net.UDPConn).SyscallConn()
+		if err != nil {
+			conn.Close()
+			return nil, 0, err
+		}
+
+		err = rawConn.Control(func(fd uintptr) {
+			s.fdCallback(int(fd))
+		})
+		if err != nil {
+			conn.Close()
+			return nil, 0, err
+		}
 	}
 
 	// Retrieve port.
@@ -156,13 +178,13 @@ again:
 	var v4pc *ipv4.PacketConn
 	var v6pc *ipv6.PacketConn
 
-	v4conn, port, err = listenNet("udp4", port)
+	v4conn, port, err = s.listenNet("udp4", port)
 	if err != nil && !errors.Is(err, syscall.EAFNOSUPPORT) {
 		return nil, 0, err
 	}
 
 	// Listen on the same port as we're using for ipv4.
-	v6conn, port, err = listenNet("udp6", port)
+	v6conn, port, err = s.listenNet("udp6", port)
 	if uport == 0 && errors.Is(err, syscall.EADDRINUSE) && tries < 100 {
 		v4conn.Close()
 		tries++
