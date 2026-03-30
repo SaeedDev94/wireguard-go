@@ -110,7 +110,7 @@ func (device *Device) IpcGetOperation(w io.Writer) error {
 			}
 			peer.endpoint.Unlock()
 
-			nano := peer.lastHandshakeNano.Load()
+			nano := peer.LastHandshakeNano.Load()
 			secs := nano / time.Second.Nanoseconds()
 			nano %= time.Second.Nanoseconds()
 

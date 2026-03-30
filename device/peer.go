@@ -23,7 +23,7 @@ type Peer struct {
 	stopping          sync.WaitGroup // routines pending stop
 	txBytes           atomic.Uint64  // bytes send to peer (endpoint)
 	rxBytes           atomic.Uint64  // bytes received from peer
-	lastHandshakeNano atomic.Int64   // nano seconds since epoch
+	LastHandshakeNano atomic.Int64   // nano seconds since epoch
 
 	endpoint struct {
 		sync.Mutex
