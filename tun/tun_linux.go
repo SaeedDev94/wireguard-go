@@ -623,11 +623,7 @@ func CreateTUNFromFile(file *os.File, mtu int) (Device, error) {
 	go tun.routineNetlinkListener()
 	go tun.routineHackListener() // cross namespace
 
-	err = tun.setMTU(mtu)
-	if err != nil {
-		unix.Close(tun.netlinkSock)
-		return nil, err
-	}
+	tun.setMTU(mtu)
 
 	return tun, nil
 }
